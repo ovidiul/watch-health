@@ -1,0 +1,4 @@
+# crontab -e   (find the path with: command -v garmin-health)
+# Hourly at minute 17, last 3 days. The tool logs to ~/garmin-health-data/logs/;
+# GARMIN_LOG_STDERR=0 keeps cron from mailing you every run.
+17 * * * * GARMIN_LOG_STDERR=0 $HOME/.local/bin/garmin-health sync --days 3 >/dev/null

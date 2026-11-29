@@ -1,0 +1,92 @@
+# First:                   ./scripts/init-env.sh   (creates .env with random secrets and your time zone)
+# docker compose up -d     -> sync every hour (+ InfluxDB and Grafana with COMPOSE_PROFILES=dashboard)
+# Log in once:             docker compose run --rm garmin login
+# Or with the web page:    docker compose --profile login up login   (then open http://localhost:8795)
+# MCP for Claude:          docker exec -i garmin-health garmin-health mcp
+#
+# Every port is published on 127.0.0.1 only. Settings: .env (see .env.example).
+
+name: garmin-health
+
+x-garmin: &garmin
+  build: .
+  image: garmin-health:local
+  volumes:
+    - garmin-data:/data
+  restart: unless-stopped
+
+# Only what the sync/MCP container needs; the rest of .env (Grafana and InfluxDB admin
+# passwords) never enters it.
+x-garmin-env: &garmin-env
+  GARMIN_HEALTH_HOME: /data
+  GARMIN_TZ: ${GARMIN_TZ:-}
+  INFLUX_URL: ${INFLUX_URL:-}
+  INFLUX_ORG: ${INFLUX_ORG:-home}
+  INFLUX_BUCKET: ${INFLUX_BUCKET:-garmin}
+  INFLUX_TOKEN: ${INFLUX_TOKEN:-}
+  GARMIN_NOTIFY_URL: ${GARMIN_NOTIFY_URL:-}
+  GARMIN_NOTIFY_FORMAT: ${GARMIN_NOTIFY_FORMAT:-ntfy}
+  GARMIN_NOTIFY_TOKEN: ${GARMIN_NOTIFY_TOKEN:-}
+  GARMIN_DASHBOARD_URL: ${GARMIN_DASHBOARD_URL:-http://localhost:3000/d/garmin-health/garmin-health}
+
+services:
+  garmin:
+    <<: *garmin
+    container_name: garmin-health
+    environment: *garmin-env
+    command: ["daemon", "--every", "${SYNC_EVERY_MINUTES:-60}"]
+
+  # One-time web login. Binds 0.0.0.0 *inside* the container; the host only sees it on
+  # 127.0.0.1. Stops by itself after a successful login (or after 24 h).
+  login:
+    <<: *garmin
+    profiles: ["login"]
+    restart: "no"
+    command: ["login-web", "--host", "0.0.0.0", "--port", "8795"]
+    environment:
+      <<: *garmin-env
+      GARMIN_LOGIN_ALLOW_ANY_HOST: "1"
+    ports:
+      - "127.0.0.1:${GARMIN_LOGIN_PORT:-8795}:8795"
+
+  influxdb:
+    image: influxdb:2.7
+    profiles: ["dashboard"]
+    restart: unless-stopped
+    environment:
+      DOCKER_INFLUXDB_INIT_MODE: setup
+      DOCKER_INFLUXDB_INIT_USERNAME: ${INFLUX_ADMIN_USER:-admin}
+      DOCKER_INFLUXDB_INIT_PASSWORD: ${INFLUX_ADMIN_PASSWORD:?run scripts/init-env.sh first}
+      DOCKER_INFLUXDB_INIT_ORG: ${INFLUX_ORG:-home}
+      DOCKER_INFLUXDB_INIT_BUCKET: ${INFLUX_BUCKET:-garmin}
+      DOCKER_INFLUXDB_INIT_ADMIN_TOKEN: ${INFLUX_TOKEN:?run scripts/init-env.sh first}
+    volumes:
+      - influx-data:/var/lib/influxdb2
+    ports:
+      - "127.0.0.1:8086:8086"
+
+  grafana:
+    image: grafana/grafana-oss:11.3.0
+    profiles: ["dashboard"]
+    restart: unless-stopped
+    depends_on: [influxdb]
+    environment:
+      GF_SECURITY_ADMIN_USER: ${GRAFANA_ADMIN_USER:-admin}
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:?run scripts/init-env.sh first}
+      GF_USERS_ALLOW_SIGN_UP: "false"
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+      GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH: /var/lib/grafana/dashboards/garmin-health.json
+      INFLUX_ORG: ${INFLUX_ORG:-home}
+      INFLUX_BUCKET: ${INFLUX_BUCKET:-garmin}
+      INFLUX_TOKEN: ${INFLUX_TOKEN}
+    volumes:
+      - ./deploy/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./deploy/grafana/dashboards:/var/lib/grafana/dashboards:ro
+      - grafana-data:/var/lib/grafana
+    ports:
+      - "127.0.0.1:3000:3000"
+
+volumes:
+  garmin-data:
+  influx-data:
+  grafana-data:

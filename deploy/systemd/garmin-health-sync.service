@@ -1,0 +1,12 @@
+# User unit: ~/.config/systemd/user/garmin-health-sync.service (see the .timer for install steps).
+# Assumes `uv tool install` put garmin-health in ~/.local/bin. Settings: ~/garmin-health-data/config.env
+[Unit]
+Description=Garmin Connect -> local SQLite (garmin-health)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=%h/.local/bin/garmin-health sync --days 3
+Nice=10
+TimeoutStartSec=30min

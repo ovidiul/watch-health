@@ -1,0 +1,14 @@
+# Optional: the one-time web login page as a user service. 127.0.0.1 unless config.env sets
+# GARMIN_LOGIN_HOST. Exits after a successful login or after 24 h.
+#   cp deploy/systemd/garmin-health-login.service ~/.config/systemd/user/
+#   systemctl --user daemon-reload && systemctl --user start garmin-health-login.service
+#   journalctl --user -u garmin-health-login    # shows the address to open
+[Unit]
+Description=One-time Garmin login page (garmin-health)
+After=network-online.target
+
+[Service]
+Type=simple
+ExecStart=%h/.local/bin/garmin-health login-web
+Restart=on-failure
+RestartSec=60

@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- macOS. Replace YOUR_USER (twice), then:
+       mkdir -p ~/Library/Logs/garmin-health ~/Library/LaunchAgents
+       cp deploy/launchd/com.example.garmin-health.sync.plist ~/Library/LaunchAgents/
+       launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.example.garmin-health.sync.plist
+     Stop: launchctl bootout gui/$(id -u)/com.example.garmin-health.sync
+     The tool's own logs are in ~/garmin-health-data/logs/. Your Mac must be awake for runs. -->
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>Label</key><string>com.example.garmin-health.sync</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>/Users/YOUR_USER/.local/bin/garmin-health</string>
+    <string>sync</string>
+    <string>--days</string><string>3</string>
+  </array>
+  <key>EnvironmentVariables</key>
+  <dict><key>GARMIN_LOG_STDERR</key><string>0</string></dict>
+  <key>StartInterval</key><integer>3600</integer>
+  <key>RunAtLoad</key><true/>
+  <key>LowPriorityIO</key><true/>
+  <key>Nice</key><integer>10</integer>
+  <key>StandardErrorPath</key><string>/Users/YOUR_USER/Library/Logs/garmin-health/launchd.err</string>
+</dict>
+</plist>

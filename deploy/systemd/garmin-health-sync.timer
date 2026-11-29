@@ -1,0 +1,17 @@
+# Install (user units, no root needed):
+#   mkdir -p ~/.config/systemd/user
+#   cp deploy/systemd/garmin-health-sync.* ~/.config/systemd/user/
+#   systemctl --user daemon-reload
+#   systemctl --user enable --now garmin-health-sync.timer
+#   loginctl enable-linger "$USER"     # keep it running while you're logged out
+# Check: systemctl --user list-timers; journalctl --user -u garmin-health-sync
+[Unit]
+Description=Hourly Garmin health sync
+
+[Timer]
+OnCalendar=hourly
+RandomizedDelaySec=300
+Persistent=true
+
+[Install]
+WantedBy=timers.target
