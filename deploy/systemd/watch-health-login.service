@@ -1,0 +1,24 @@
+# Optional: the one-time web login page as a user service. 127.0.0.1 unless config.env sets
+# WATCH_HEALTH_LOGIN_HOST. Exits after a successful login or after 24 h.
+#   cp deploy/systemd/watch-health-login.service ~/.config/systemd/user/
+#   systemctl --user daemon-reload && systemctl --user start watch-health-login.service
+#   journalctl --user -u watch-health-login    # shows the address to open
+[Unit]
+Description=One-time Garmin login page (watch-health)
+After=network-online.target
+
+[Service]
+Type=simple
+ExecStart=%h/.local/bin/watch-health login-web
+Restart=on-failure
+RestartSec=60
+# Sandboxing. Fully enforced in system units (User=...). In user units it needs unprivileged
+# user namespaces; some distros (e.g. Ubuntu 24.04+ with AppArmor's userns restriction) skip it
+# silently, so treat it as defence in depth, not a guarantee.
+PrivateUsers=yes
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=read-only
+ReadWritePaths=%h/watch-health-data
+UMask=0077

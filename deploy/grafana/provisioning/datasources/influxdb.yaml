@@ -1,0 +1,15 @@
+apiVersion: 1
+datasources:
+  - name: Garmin (InfluxDB)
+    uid: garmin-influx
+    type: influxdb
+    access: proxy
+    url: http://influxdb:8086
+    isDefault: true
+    jsonData:
+      version: Flux
+      organization: ${INFLUX_ORG}
+      defaultBucket: ${INFLUX_BUCKET}
+    secureJsonData:
+      # read-only token for this one bucket, minted by the influx-init service
+      token: $__file{/run/influx/token}

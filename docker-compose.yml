@@ -1,0 +1,166 @@
+# First:                   ./scripts/init-env.sh   (.env + .secrets/ with random secrets and your time zone)
+# docker compose up -d     -> sync every hour (+ InfluxDB and Grafana with COMPOSE_PROFILES=dashboard)
+# Log in once:             docker compose run --rm sync login
+# Or with the web page:    docker compose --profile login up login   (open the http://localhost:8795/?k=... link it prints)
+# Ask your data:           docker compose run --rm -T mcp today        (offline, read-only; any read command)
+# MCP for Claude:          docker compose -f /path/to/docker-compose.yml run --rm -T mcp
+#
+# Every port is published on 127.0.0.1 only. Settings: .env (see .env.example). Images pinned by digest.
+
+name: watch-health
+
+x-app: &app
+  build: .
+  image: watch-health:local
+  read_only: true
+  tmpfs: [/tmp]
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+
+services:
+  # Hourly sync. Talks to Garmin and (optionally) writes to InfluxDB with a write-only token.
+  sync:
+    <<: *app
+    container_name: watch-health
+    restart: unless-stopped
+    command: ["daemon", "--every", "${SYNC_EVERY_MINUTES:-60}"]
+    environment:
+      WATCH_HEALTH_HOME: /data
+      WATCH_HEALTH_TZ: ${WATCH_HEALTH_TZ:-}
+      INFLUX_URL: ${INFLUX_URL:-}
+      INFLUX_ORG: ${INFLUX_ORG:-home}
+      INFLUX_BUCKET: ${INFLUX_BUCKET:-garmin}
+      INFLUX_TOKEN_FILE: /run/influx/token
+      WATCH_HEALTH_NOTIFY_URL: ${WATCH_HEALTH_NOTIFY_URL:-}
+      WATCH_HEALTH_NOTIFY_FORMAT: ${WATCH_HEALTH_NOTIFY_FORMAT:-ntfy}
+      WATCH_HEALTH_NOTIFY_TOKEN: ${WATCH_HEALTH_NOTIFY_TOKEN:-}
+    volumes:
+      - watch-health-data:/data
+      - influx-sync-token:/run/influx:ro
+    healthcheck:
+      test: ["CMD", "watch-health", "status"]
+      interval: 5m
+      timeout: 30s
+      start_period: 30s
+
+  # Read side: the MCP server and the JSON read commands. No network, data mounted read-only,
+  # no Garmin/Influx/notification settings. Run on demand (docker compose run --rm -T mcp ...).
+  mcp:
+    <<: *app
+    profiles: ["mcp"]
+    network_mode: none
+    stdin_open: true
+    command: ["mcp"]
+    environment:
+      WATCH_HEALTH_HOME: /data
+      WATCH_HEALTH_TZ: ${WATCH_HEALTH_TZ:-}
+    volumes:
+      - watch-health-data:/data:ro
+
+  # One-time web login. Binds 0.0.0.0 *inside* the container; the host only sees it on
+  # 127.0.0.1, and the page also needs the secret ?k= link it prints. Stops after a login.
+  login:
+    <<: *app
+    profiles: ["login"]
+    restart: "no"
+    command: ["login-web", "--host", "0.0.0.0", "--port", "8795"]
+    environment:
+      WATCH_HEALTH_HOME: /data
+      WATCH_HEALTH_TZ: ${WATCH_HEALTH_TZ:-}
+      WATCH_HEALTH_LOGIN_ALLOW_ANY_HOST: "1"
+      WATCH_HEALTH_DASHBOARD_URL: ${WATCH_HEALTH_DASHBOARD_URL:-http://localhost:3000/d/watch-health/watch-health}
+      INFLUX_URL: ${INFLUX_URL:-}
+      INFLUX_ORG: ${INFLUX_ORG:-home}
+      INFLUX_BUCKET: ${INFLUX_BUCKET:-garmin}
+      INFLUX_TOKEN_FILE: /run/influx/token
+    volumes:
+      - watch-health-data:/data
+      - influx-sync-token:/run/influx:ro
+    ports:
+      - "127.0.0.1:${WATCH_HEALTH_LOGIN_PORT:-8795}:8795"
+
+  influxdb:
+    image: influxdb:2.10.1@sha256:94e98bf5a07587c91bac4f6059aa2ddc172cd246bbd296852a30654192a38a03
+    profiles: ["dashboard"]
+    restart: unless-stopped
+    security_opt: ["no-new-privileges:true"]
+    environment:
+      DOCKER_INFLUXDB_INIT_MODE: setup
+      DOCKER_INFLUXDB_INIT_USERNAME: admin
+      DOCKER_INFLUXDB_INIT_PASSWORD_FILE: /run/secrets/influx_admin_password
+      DOCKER_INFLUXDB_INIT_ADMIN_TOKEN_FILE: /run/secrets/influx_admin_token
+      DOCKER_INFLUXDB_INIT_ORG: ${INFLUX_ORG:-home}
+      DOCKER_INFLUXDB_INIT_BUCKET: ${INFLUX_BUCKET:-garmin}
+    secrets: [influx_admin_password, influx_admin_token]
+    volumes:
+      - influx-data:/var/lib/influxdb2
+    ports:
+      - "127.0.0.1:8086:8086"
+    healthcheck:
+      test: ["CMD", "influx", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+
+  # One-shot: mint the bucket-scoped tokens (write-only for sync, read-only for Grafana).
+  influx-init:
+    image: influxdb:2.10.1@sha256:94e98bf5a07587c91bac4f6059aa2ddc172cd246bbd296852a30654192a38a03
+    profiles: ["dashboard"]
+    restart: "no"
+    depends_on:
+      influxdb: {condition: service_healthy}
+    security_opt: ["no-new-privileges:true"]
+    entrypoint: ["/bin/sh", "/init-tokens.sh"]
+    environment:
+      INFLUX_ORG: ${INFLUX_ORG:-home}
+      INFLUX_BUCKET: ${INFLUX_BUCKET:-garmin}
+    secrets: [influx_admin_token]
+    volumes:
+      - ./deploy/influx/init-tokens.sh:/init-tokens.sh:ro
+      - influx-sync-token:/out/sync
+      - influx-grafana-token:/out/grafana
+
+  grafana:
+    image: grafana/grafana-oss:12.4.3@sha256:2e986801428cd689c2358605289c90ab37d2b39e24808874971f54c99bcdc412
+    profiles: ["dashboard"]
+    restart: unless-stopped
+    depends_on:
+      influx-init: {condition: service_completed_successfully}
+    security_opt: ["no-new-privileges:true"]
+    environment:
+      GF_SECURITY_ADMIN_USER: admin
+      GF_SECURITY_ADMIN_PASSWORD__FILE: /run/secrets/grafana_admin_password
+      GF_USERS_ALLOW_SIGN_UP: "false"
+      GF_AUTH_ANONYMOUS_ENABLED: "false"
+      GF_SNAPSHOTS_EXTERNAL_ENABLED: "false"
+      GF_PUBLIC_DASHBOARDS_ENABLED: "false"
+      GF_NEWS_NEWS_FEED_ENABLED: "false"
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+      GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
+      GF_ANALYTICS_CHECK_FOR_PLUGIN_UPDATES: "false"
+      GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH: /var/lib/grafana/dashboards/watch-health.json
+      INFLUX_ORG: ${INFLUX_ORG:-home}
+      INFLUX_BUCKET: ${INFLUX_BUCKET:-garmin}
+    secrets: [grafana_admin_password]
+    volumes:
+      - ./deploy/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./deploy/grafana/dashboards:/var/lib/grafana/dashboards:ro
+      - influx-grafana-token:/run/influx:ro
+      - grafana-data:/var/lib/grafana
+    ports:
+      - "127.0.0.1:3000:3000"
+
+secrets:
+  influx_admin_password:
+    file: ./.secrets/influx-admin-password
+  influx_admin_token:
+    file: ./.secrets/influx-admin-token
+  grafana_admin_password:
+    file: ./.secrets/grafana-admin-password
+
+volumes:
+  watch-health-data:
+  influx-data:
+  grafana-data:
+  influx-sync-token:
+  influx-grafana-token:

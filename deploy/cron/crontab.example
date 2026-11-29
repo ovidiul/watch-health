@@ -1,0 +1,4 @@
+# crontab -e   (find the path with: command -v watch-health)
+# Hourly at minute 17, last 3 days. The tool logs to ~/watch-health-data/logs/;
+# WATCH_HEALTH_LOG_STDERR=0 keeps cron from mailing you every run.
+17 * * * * WATCH_HEALTH_LOG_STDERR=0 $HOME/.local/bin/watch-health sync --days 3 >/dev/null
