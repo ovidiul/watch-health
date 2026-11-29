@@ -1,0 +1,12 @@
+.git
+scripts/
+.venv
+**/__pycache__
+.pytest_cache
+.ruff_cache
+.env
+data/
+docs/
+tests/
+*.db
+.secrets

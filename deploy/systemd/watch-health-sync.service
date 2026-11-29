@@ -1,0 +1,22 @@
+# User unit: ~/.config/systemd/user/watch-health-sync.service (see the .timer for install steps).
+# Assumes `uv tool install` put watch-health in ~/.local/bin. Settings: ~/watch-health-data/config.env
+[Unit]
+Description=Garmin Connect -> local SQLite (watch-health)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=%h/.local/bin/watch-health sync --days 3
+Nice=10
+TimeoutStartSec=30min
+# Sandboxing. Fully enforced in system units (User=...). In user units it needs unprivileged
+# user namespaces; some distros (e.g. Ubuntu 24.04+ with AppArmor's userns restriction) skip it
+# silently, so treat it as defence in depth, not a guarantee.
+PrivateUsers=yes
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=read-only
+ReadWritePaths=%h/watch-health-data
+UMask=0077
