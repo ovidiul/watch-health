@@ -17,6 +17,8 @@ network and never writes. For Claude Desktop and the Claude mobile apps there's 
 **read-only MCP server** over the same functions. An optional **InfluxDB + Grafana** dashboard
 comes with the Docker setup.
 
+Read the full write-up: [How I turned my Garmin watch into a self-hosted AI health assistant](https://thinkovi.com/garmin-watch-self-hosted-ai-health-assistant/).
+
 ![Diagram: Garmin watch, phone app and Garmin's cloud; a sync job on your machine writes SQLite, optionally InfluxDB and Grafana; read-only CLI and MCP server feed your AI agent, whose model runs in the provider's cloud](docs/images/architecture.png)
 
 It's **self-hosted and read-only, not fully private.** Garmin holds the data in the first place,
