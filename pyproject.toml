@@ -1,6 +1,6 @@
 [project]
 name = "watch-health"
-version = "0.1.0"
+version = "0.1.1"
 description = "Your Garmin Connect watch data in a local SQLite DB, with an agent-friendly JSON CLI and a read-only MCP server. Unofficial; not affiliated with Garmin."
 readme = "README.md"
 license = "MIT"
@@ -27,7 +27,6 @@ dependencies = [
 ]
 
 [project.urls]
-# Repository is private for now; the final public name is still open.
 Homepage = "https://github.com/ovidiul/watch-health"
 Issues = "https://github.com/ovidiul/watch-health/issues"
 

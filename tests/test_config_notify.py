@@ -36,6 +36,43 @@ def test_notify_ntfy_format(clean_env):
     assert r.get_header("Title").startswith("=?UTF-8?B?")
 
 
+def test_notify_preserves_dashboard_url_and_redacts_secrets(clean_env):
+    url = "http://localhost:3000/d/watch-health/watch-health"
+    msg = f"Logged in and synced 14 days. Dashboard: {url}"
+    assert notify.redact(msg) == msg
+
+    clean_env.setenv("WATCH_HEALTH_NOTIFY_URL", "https://ntfy.example/topic")
+    req = notify.build_request("Garmin connected ✅", msg, "high")
+    assert req is not None and req.data.decode() == msg
+
+    clean_https = "https://grafana.example.com/d/watch-health/watch-health?orgId=1"
+    assert notify.redact(f"See {clean_https}.") == f"See {clean_https}."
+
+    # Secrets in plain text and inside URLs must still be redacted.
+    secret_url = (
+        "https://alice:s3cret@sso.example.com/login?k=oneTimeKey&token=abc&api_key=xyz&ok=1#access_token=frag99"
+    )
+    redacted = notify.redact(
+        f"fail {secret_url} bearer ghp_1234567890abcdefghijklmnopqrstuv "
+        "path https://ntfy.sh/aBcDeFgHiJkLmNoPqRsTuVwXyZ012345 for bob@example.com"
+    )
+    for leaked in (
+        "alice",
+        "s3cret",
+        "oneTimeKey",
+        "abc",
+        "xyz",
+        "frag99",
+        "ghp_",
+        "aBcDeFgHiJkLmNoPqRsTuVwXyZ012345",
+        "bob@",
+    ):
+        assert leaked not in redacted, leaked
+    assert "sso.example.com/login" in redacted
+    assert "ok=1" in redacted
+    assert "[redacted]" in redacted and "[email]" in redacted
+
+
 def test_notify_json_format_and_bad_scheme(clean_env):
     clean_env.setenv("WATCH_HEALTH_NOTIFY_URL", "https://hooks.example/x")
     clean_env.setenv("WATCH_HEALTH_NOTIFY_FORMAT", "json")

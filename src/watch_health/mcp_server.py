@@ -15,7 +15,7 @@ from mcp.types import ToolAnnotations
 
 from . import api
 from . import queries as q
-from .config import is_logged_in, local_tz, paths, today
+from .config import is_logged_in, load_config_file, local_tz, paths, today
 
 RO = ToolAnnotations(readOnlyHint=True, destructiveHint=False, idempotentHint=True, openWorldHint=False)
 
@@ -172,6 +172,7 @@ def compare_to_baseline(
 
 
 def main() -> None:
+    load_config_file()
     mcp.run("stdio")
 
 

@@ -258,9 +258,12 @@ def add_read_commands(sub: argparse._SubParsersAction) -> None:
 
 def agent_argv(argv: list[str]) -> list[str] | None:
     """The command an `agent` call may run, or None if it isn't allowed. Takes argv, or the SSH
-    forced-command's $SSH_ORIGINAL_COMMAND when argv is empty."""
+    forced-command's $SSH_ORIGINAL_COMMAND when argv is empty. Raises ReadError on bad quoting."""
     if not argv:
-        argv = shlex.split(os.environ.get("SSH_ORIGINAL_COMMAND", ""))
+        try:
+            argv = shlex.split(os.environ.get("SSH_ORIGINAL_COMMAND", ""))
+        except ValueError as e:
+            raise ReadError(f"bad command quoting: {e}", "bad_input", EXIT_USAGE) from None
     if argv and os.path.basename(argv[0]) == "watch-health":
         argv = argv[1:]
     if not argv or argv[0] in ("-h", "--help", "help"):

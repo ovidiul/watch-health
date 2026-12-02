@@ -248,3 +248,69 @@ def test_describe_error_redacts():
     e = RuntimeError("boom for me@x.com with hunter2 Possible causes: a b Original error: 401 thing")
     s = web_login.describe_error(e, "me@x.com", "hunter2")
     assert "me@x.com" not in s and "hunter2" not in s and "401 thing" in s and "a b" not in s
+
+
+def test_ipv6_loopback_bind_and_request(home):
+    import errno
+    import socket
+
+    if not socket.has_ipv6:
+        pytest.skip("IPv6 not supported")
+    try:
+        srv = web_login.LoginServer(("::1", 0), home)
+    except OSError as e:
+        if e.errno in (errno.EADDRNOTAVAIL, errno.EAFNOSUPPORT, errno.EPROTONOSUPPORT):
+            pytest.skip(f"IPv6 loopback unavailable: {e}")
+        raise
+    t = threading.Thread(target=srv.serve_forever, kwargs={"poll_interval": 0.05}, daemon=True)
+    t.start()
+    try:
+        assert srv.address_family == socket.AF_INET6
+        port = srv.server_address[1]
+        conn = http.client.HTTPConnection("::1", port, timeout=5)
+        conn.request("GET", "/status", headers={"Host": f"[::1]:{port}", "Cookie": f"wh_login={srv.access_key}"})
+        resp = conn.getresponse()
+        body = json.loads(resp.read().decode())
+        conn.close()
+        assert resp.status == 200 and body["phase"] == "idle"
+    finally:
+        srv.shutdown()
+        srv.server_close()
+
+
+def test_dashboard_url_and_tz_dynamic_and_scheme_validated(server, monkeypatch):
+    make, notes, gate = server
+    monkeypatch.setenv("WATCH_HEALTH_DASHBOARD_URL", "https://dash.example.com/d/watch-health/watch-health")
+    monkeypatch.setenv("WATCH_HEALTH_TZ", "UTC")
+    assert web_login.dashboard_url() == "https://dash.example.com/d/watch-health/watch-health"
+    assert web_login.tz_label() == "UTC"
+    assert web_login.hhmm(0) == ""
+    assert web_login.hhmm(3600) == "01:00"
+
+    srv = make()
+    c = Client(srv)
+    gate.set()
+    srv.start_success()
+    assert srv.finished.wait(5)
+    assert c.status()["dashboard"] == "https://dash.example.com/d/watch-health/watch-health"
+    assert 'href="https://dash.example.com/d/watch-health/watch-health"' in c.get("/")[2]
+    assert "https://dash.example.com/d/watch-health/watch-health" in notes[-1][1]
+
+    # Non-http(s) schemes must be rejected.
+    monkeypatch.setenv("WATCH_HEALTH_DASHBOARD_URL", "javascript:alert(1)")
+    assert web_login.dashboard_url() is None
+    assert c.status()["dashboard"] is None
+    page = c.get("/")[2]
+    assert "javascript:" not in page and 'class="big"' not in page
+
+
+def test_atomic_state_writes_mode_and_no_tmp(home):
+    from watch_health import sync
+
+    b = web_login.Backoff(home.home / "login_failures.json")
+    b.record_failure(1_000_000.0)
+    web_login.read_or_set_deadline(home, 1)
+    sync.write_state(home, status="ok")
+    for f in (home.home / "login_failures.json", home.login_deadline_file, home.state_file):
+        assert oct(f.stat().st_mode & 0o777) == "0o600", f
+    assert not list(home.home.glob("*.tmp"))

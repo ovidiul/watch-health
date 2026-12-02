@@ -289,3 +289,34 @@ def test_file_permissions(home, fake_garmin, monkeypatch):
         os.umask(old)
     for f in (home.state_file, home.logs / "perm-test.log"):
         assert oct(f.stat().st_mode & 0o777) == "0o600", f
+
+
+def test_readme_links_are_absolute_and_targets_exist():
+    import re
+    from pathlib import Path
+
+    root = Path(__file__).resolve().parent.parent
+    readme = (root / "README.md").read_text()
+    assert "https://thinkovi.com/garmin-watch-self-hosted-ai-health-assistant/" in readme
+    urls = re.findall(r"!?\[[^\]]*\]\(([^)]+)\)", readme)
+    assert urls
+    raw_prefix = "https://raw.githubusercontent.com/ovidiul/watch-health/main/"
+    blob_prefix = "https://github.com/ovidiul/watch-health/blob/main/"
+    tree_prefix = "https://github.com/ovidiul/watch-health/tree/main/"
+    for url in urls:
+        assert url.startswith(("https://", "http://", "#")), f"relative URL breaks on PyPI: {url}"
+        for prefix in (raw_prefix, blob_prefix, tree_prefix):
+            if url.startswith(prefix):
+                rel = url.removeprefix(prefix).rstrip("/")
+                assert (root / rel).exists(), f"missing target for {url}"
+
+
+def test_package_version_matches_pyproject():
+    import tomllib
+    from pathlib import Path
+
+    import watch_health
+
+    root = Path(__file__).resolve().parent.parent
+    data = tomllib.loads((root / "pyproject.toml").read_text())
+    assert watch_health.__version__ == data["project"]["version"]

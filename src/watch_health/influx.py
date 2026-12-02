@@ -14,9 +14,11 @@ Writing the same day again overwrites the same point, so re-syncs are idempotent
 from __future__ import annotations
 
 import logging
+import math
 import os
 import sqlite3
 from datetime import UTC, datetime
+from pathlib import Path
 from typing import Any
 
 import requests
@@ -56,7 +58,7 @@ def load_config() -> dict[str, str] | None:
     token_file = os.environ.get("INFLUX_TOKEN_FILE", "").strip()
     if not cfg["INFLUX_TOKEN"] and token_file:  # Docker: a bucket-scoped token written by influx-init
         try:
-            cfg["INFLUX_TOKEN"] = open(token_file).read().strip()
+            cfg["INFLUX_TOKEN"] = Path(token_file).read_text().strip()
         except OSError:
             pass
     return cfg if all(cfg.values()) else None
@@ -75,7 +77,8 @@ def _field(v: Any) -> str | None:
     if v is None or isinstance(v, bool):
         return None
     if isinstance(v, (int, float)):
-        return repr(float(v))  # floats everywhere: an int field would clash with a later float
+        f = float(v)
+        return repr(f) if math.isfinite(f) else None  # floats everywhere; Influx rejects NaN/Inf
     s = _one_line(str(v)).replace("\\", "\\\\").replace('"', '\\"')
     return f'"{s}"'
 

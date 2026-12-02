@@ -16,7 +16,7 @@ from garminconnect import (
 
 from . import db
 from .auth import NotLoggedIn, client_from_tokens
-from .config import Paths, paths, today
+from .config import Paths, atomic_write_text, paths, today
 
 log = logging.getLogger("watch_health.sync")
 
@@ -76,7 +76,7 @@ def read_state(p: Paths) -> dict[str, Any]:
 
 
 def write_state(p: Paths, **state: Any) -> None:
-    p.state_file.write_text(json.dumps({"at": db.now_iso(), **state}, indent=1))
+    atomic_write_text(p.state_file, json.dumps({"at": db.now_iso(), **state}, indent=1))
 
 
 def backoff_remaining(p: Paths, now: float | None = None) -> float:

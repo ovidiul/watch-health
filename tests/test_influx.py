@@ -49,3 +49,19 @@ def test_escaping():
         influx._line("m", {"type": "a b,c"}, {"name": 'x "y"', "v": 1}, 5)
         == 'm,type=a\\ b\\,c name="x \\"y\\"",v=1.0 5'
     )
+
+
+def test_token_file_and_non_finite_floats(tmp_path, monkeypatch):
+    tok = tmp_path / "token"
+    tok.write_text("secret-file-token\n")
+    monkeypatch.setenv("INFLUX_URL", "http://127.0.0.1:8086")
+    monkeypatch.setenv("INFLUX_ORG", "home")
+    monkeypatch.setenv("INFLUX_BUCKET", "garmin")
+    monkeypatch.delenv("INFLUX_TOKEN", raising=False)
+    monkeypatch.setenv("INFLUX_TOKEN_FILE", str(tok))
+    assert influx.load_config()["INFLUX_TOKEN"] == "secret-file-token"
+
+    assert influx._field(float("nan")) is None
+    assert influx._field(float("inf")) is None
+    assert influx._field(float("-inf")) is None
+    assert influx._line("m", {}, {"a": float("nan"), "b": float("inf"), "c": 2.5}, 5) == "m c=2.5 5"

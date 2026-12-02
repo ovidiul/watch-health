@@ -33,7 +33,7 @@ notifications additionally redact anything that looks like an email address or a
   an `HttpOnly; SameSite=Strict` cookie. Without it nobody can watch, cancel or drive a login.
 - *Cross-site requests and DNS rebinding.* CSRF token on every form (including "start over"),
   Origin/Referer check on POSTs, a Host-header allowlist, strict Content-Length handling,
-  `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`,
+  `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`, `Referrer-Policy: same-origin`,
   `Cross-Origin-Opener-Policy: same-origin` and a CSP with `default-src 'none'; frame-ancestors 'none'; base-uri 'none'`.
 - *Slow or flooding clients.* A 10-second socket timeout per request and at most 16 concurrent connections.
 - *Locking your Garmin account.* Backoff after failed sign-ins (1, 2, 4, 8, 15 min; at most 8 per 24 h,

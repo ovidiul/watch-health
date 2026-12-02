@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import ipaddress
 import os
+import tempfile
 from dataclasses import dataclass
 from datetime import date, datetime, tzinfo
 from pathlib import Path
@@ -154,3 +155,22 @@ def paths() -> Paths:
 def is_logged_in(p: Paths | None = None) -> bool:
     p = p or paths()
     return p.token_file.is_file() and p.token_file.stat().st_size > 0
+
+
+def atomic_write_text(path: Path, text: str) -> None:
+    """Atomically write ``text`` to ``path`` (mode 0600) via a sibling temp file + os.replace."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fd, tmp_name = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.", suffix=".tmp")
+    tmp = Path(tmp_name)
+    try:
+        try:
+            os.fchmod(fd, 0o600)
+        except BaseException:
+            os.close(fd)
+            raise
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            f.write(text)
+        os.replace(tmp, path)
+    except BaseException:
+        tmp.unlink(missing_ok=True)
+        raise

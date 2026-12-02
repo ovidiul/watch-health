@@ -240,25 +240,34 @@ def cmd_daemon(args: argparse.Namespace) -> int:
 
 
 def cmd_status(args: argparse.Namespace) -> int:
+    from . import queries
     from .config import local_tz, today
+    from .read_cli import emit
 
     p = paths()
-    out: dict = {
-        "home": str(p.home),
-        "logged_in": is_logged_in(p),
-        "db": str(p.db),
-        "today": today().isoformat(),
-        "timezone": str(local_tz()),
-    }
+    out: dict = {}
+    if not getattr(args, "_from_agent", False):
+        out["home"] = str(p.home)
+    out["logged_in"] = is_logged_in(p)
+    if not getattr(args, "_from_agent", False):
+        out["db"] = str(p.db)
+    out["today"] = today().isoformat()
+    out["timezone"] = str(local_tz())
     if p.state_file.exists():
-        out["last_sync"] = json.loads(p.state_file.read_text())
-    if p.db.exists():
-        conn = db.connect(p.db, readonly=True)
-        out["schema_version"] = conn.execute("PRAGMA user_version").fetchone()[0]
-        out["demo_data"] = db.get_meta(conn, "demo")
-        out["rows"] = {t: conn.execute(f"SELECT COUNT(*) FROM {t}").fetchone()[0] for t in db.PRIMARY_KEYS}
-        out["latest_day"] = conn.execute("SELECT MAX(day) FROM daily").fetchone()[0]
-    print(json.dumps(out, indent=1))
+        try:
+            out["last_sync"] = json.loads(p.state_file.read_text())
+        except (OSError, ValueError):
+            pass
+    conn = queries.connect_ro(p.db, p)
+    if conn is not None:
+        try:
+            out["schema_version"] = conn.execute("PRAGMA user_version").fetchone()[0]
+            out["demo_data"] = db.get_meta(conn, "demo")
+            out["rows"] = {t: conn.execute(f"SELECT COUNT(*) FROM {t}").fetchone()[0] for t in db.PRIMARY_KEYS}
+            out["latest_day"] = conn.execute("SELECT MAX(day) FROM daily").fetchone()[0]
+        finally:
+            conn.close()
+    emit(out, getattr(args, "format", "json"))
     return 0
 
 
@@ -333,19 +342,22 @@ def cmd_reparse(args: argparse.Namespace) -> int:
 
 
 def cmd_agent(args: argparse.Namespace) -> int:
-    from .read_cli import EXIT_USAGE, agent_argv, agent_help, fail
+    from .read_cli import EXIT_USAGE, ReadError, agent_argv, agent_help, fail
 
-    argv = agent_argv(args.rest)
+    try:
+        argv = agent_argv(args.rest)
+    except ReadError as e:
+        return fail(str(e), e.code, e.exit_code)
     if argv is None:
         return fail("not allowed here; read commands only (see `watch-health agent --help`)", "not_allowed", EXIT_USAGE)
     if not argv:
         print(agent_help())
         return 0
-    main(argv)  # exits
+    main(argv, _from_agent=True)  # exits
     return 0
 
 
-def main(argv: list[str] | None = None) -> None:
+def main(argv: list[str] | None = None, *, _from_agent: bool = False) -> None:
     os.umask(0o077)  # logs, state, locks and the DB are private to this user
     load_config_file()
     ap = argparse.ArgumentParser(
@@ -395,6 +407,7 @@ def main(argv: list[str] | None = None) -> None:
     s.set_defaults(func=cmd_daemon, log="sync")
 
     s = sub.add_parser("status", help="login state, last sync, row counts")
+    s.add_argument("--format", choices=("json", "table"), default="json", help="default: json")
     s.set_defaults(func=cmd_status, log="status")
 
     s = sub.add_parser("mcp", help="run the read-only MCP server on stdio")
@@ -413,6 +426,7 @@ def main(argv: list[str] | None = None) -> None:
     s.set_defaults(func=cmd_reparse, log="sync")
 
     args = ap.parse_args(argv)
+    args._from_agent = _from_agent
     setup_logging(args.log, args.verbose)
     sys.exit(args.func(args))
 

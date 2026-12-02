@@ -30,3 +30,17 @@ def test_no_db_yet(home):
     out = mcp_server.get_daily_summary()
     assert out["error"] == "no data yet"
     assert mcp_server.get_sync_status()["logged_in"] is False
+
+
+def test_mcp_main_loads_config_file(tmp_path, monkeypatch):
+    import os
+
+    cfg = tmp_path / "config.env"
+    cfg.write_text("WATCH_HEALTH_TZ=Pacific/Auckland\n")
+    monkeypatch.setenv("WATCH_HEALTH_CONFIG", str(cfg))
+    monkeypatch.delenv("WATCH_HEALTH_TZ", raising=False)
+    ran = []
+    monkeypatch.setattr(mcp_server.mcp, "run", lambda transport: ran.append(transport))
+    mcp_server.main()
+    assert ran == ["stdio"]
+    assert os.environ.get("WATCH_HEALTH_TZ") == "Pacific/Auckland"

@@ -19,7 +19,7 @@ comes with the Docker setup.
 
 Read the full write-up: [How I turned my Garmin watch into a self-hosted AI health assistant](https://thinkovi.com/garmin-watch-self-hosted-ai-health-assistant/).
 
-![Diagram: Garmin watch, phone app and Garmin's cloud; a sync job on your machine writes SQLite, optionally InfluxDB and Grafana; read-only CLI and MCP server feed your AI agent, whose model runs in the provider's cloud](docs/images/architecture.png)
+![Diagram: Garmin watch, phone app and Garmin's cloud; a sync job on your machine writes SQLite, optionally InfluxDB and Grafana; read-only CLI and MCP server feed your AI agent, whose model runs in the provider's cloud](https://raw.githubusercontent.com/ovidiul/watch-health/main/docs/images/architecture.png)
 
 It's **self-hosted and read-only, not fully private.** Garmin holds the data in the first place,
 and whatever your agent reads goes to its AI provider as part of the conversation (see [Privacy](#privacy)).
@@ -60,7 +60,7 @@ Prefer a browser for the login? `docker compose --profile login up login` prints
 `http://localhost:8795/?k=…` link. Try everything first with synthetic data:
 `docker compose run --rm sync demo-data` (remove it with `demo-data --wipe` before logging in).
 
-![The provisioned Grafana dashboard, showing synthetic demo data](docs/images/dashboard.png)
+![The provisioned Grafana dashboard, showing synthetic demo data](https://raw.githubusercontent.com/ovidiul/watch-health/main/docs/images/dashboard.png)
 
 ### B. No Docker (uv)
 
@@ -82,9 +82,9 @@ uv tool install watch-health        # or: pipx install watch-health
 
 Or straight from the tag, without PyPI: `uv tool install git+https://github.com/ovidiul/watch-health@v0.1.0`.
 
-Then run `watch-health sync` hourly: [systemd user units](deploy/systemd/) (install steps in the
-`.timer`), [launchd](deploy/launchd/com.example.watch-health.sync.plist), [cron](deploy/cron/crontab.example),
-or `watch-health daemon`. Settings go in `~/watch-health-data/config.env` (see [`.env.example`](.env.example));
+Then run `watch-health sync` hourly: [systemd user units](https://github.com/ovidiul/watch-health/tree/main/deploy/systemd) (install steps in the
+`.timer`), [launchd](https://github.com/ovidiul/watch-health/blob/main/deploy/launchd/com.example.watch-health.sync.plist), [cron](https://github.com/ovidiul/watch-health/blob/main/deploy/cron/crontab.example),
+or `watch-health daemon`. Settings go in `~/watch-health-data/config.env` (see [`.env.example`](https://github.com/ovidiul/watch-health/blob/main/.env.example));
 set **`WATCH_HEALTH_TZ`** if the machine's clock isn't in your time zone. Without Docker there's no
 dashboard unless you bring your own InfluxDB and Grafana.
 
@@ -102,13 +102,13 @@ dashboard unless you bring your own InfluxDB and Grafana.
 
 All take `--format json|table`; ranges take `--days N` or `--start/--end YYYY-MM-DD`. Exit codes:
 0 ok, 2 bad input, 3 no data yet, 1 other; errors are JSON too. Schemas, examples and agent
-recipes: **[AGENTS.md](AGENTS.md)**.
+recipes: **[AGENTS.md](https://github.com/ovidiul/watch-health/blob/main/AGENTS.md)**.
 
 ## Use with AI agents
 
 Any agent that can run a shell command can use it: tell it "run `watch-health context` and
 `watch-health --help` to answer questions about my sleep and training". Details for Claude Code,
-Codex, Gemini CLI, cron/scripts and remote use are in [AGENTS.md](AGENTS.md).
+Codex, Gemini CLI, cron/scripts and remote use are in [AGENTS.md](https://github.com/ovidiul/watch-health/blob/main/AGENTS.md).
 
 **Data on a home server, agent on your laptop:** give the agent a dedicated SSH key that can only
 run the read commands (and the MCP server) via `watch-health agent`:
@@ -184,7 +184,7 @@ also go to stderr (`docker logs`, journald); `WATCH_HEALTH_LOG_STDERR=0` silence
   commands return names (sanitised, capped at 100 characters) but never coordinates.
 - **ntfy.sh**, if you use it for notifications, is a third party. Messages never contain health data.
 
-See [SECURITY.md](SECURITY.md) for the threat model and hardening.
+See [SECURITY.md](https://github.com/ovidiul/watch-health/blob/main/SECURITY.md) for the threat model and hardening.
 
 ## When Garmin breaks it
 
@@ -208,9 +208,9 @@ uv sync && uv run pytest && uv run ruff check . && uv run ruff format --check .
 uv run python deploy/grafana/make_dashboard.py   # regenerate the dashboard JSON
 ```
 
-See [CONTRIBUTING.md](CONTRIBUTING.md).
+See [CONTRIBUTING.md](https://github.com/ovidiul/watch-health/blob/main/CONTRIBUTING.md).
 
 ## License
 
-[MIT](LICENSE). Garmin, Garmin Connect, Forerunner and Body Battery are trademarks of Garmin Ltd. or
+[MIT](https://github.com/ovidiul/watch-health/blob/main/LICENSE). Garmin, Garmin Connect, Forerunner and Body Battery are trademarks of Garmin Ltd. or
 its subsidiaries, used here only to say what this tool works with.

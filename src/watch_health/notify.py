@@ -16,6 +16,7 @@ import json
 import logging
 import re
 import urllib.request
+from urllib.parse import urlsplit, urlunsplit
 
 from .config import setting
 
@@ -28,12 +29,63 @@ def enabled() -> bool:
 
 _EMAIL = re.compile(r"[\w.+-]+@[\w-]+(\.[\w-]+)+")
 _LONG_TOKEN = re.compile(r"[A-Za-z0-9_\-.=+/]{24,}")
+_URL = re.compile(r"https?://[^\s<>\"'()]+")
+_SENSITIVE_PARAM = re.compile(
+    r"(?:^|[._-])(k|key|apikey|token|secret|pass(?:word|wd)?|pwd|auth|sig(?:nature)?|code|ticket|session|cookie|jwt|bearer)(?:$|[._-])"
+    r"|token|secret|key|pass",
+    re.IGNORECASE,
+)
+
+
+def _redact_plain(text: str) -> str:
+    return _LONG_TOKEN.sub("[redacted]", _EMAIL.sub("[email]", text))
+
+
+def _redact_url(raw: str) -> str:
+    try:
+        u = urlsplit(raw)
+    except ValueError:
+        return _redact_plain(raw)
+    netloc = u.netloc
+    if "@" in netloc:
+        _, _, hostport = netloc.rpartition("@")
+        netloc = f"[redacted]@{hostport}"
+    path = "/".join(_redact_plain(seg) for seg in u.path.split("/"))
+    query = u.query
+    if query:
+        parts = []
+        for part in query.split("&"):
+            if "=" in part:
+                k, _, v = part.partition("=")
+                if _SENSITIVE_PARAM.search(k) or len(v) >= 24 or _EMAIL.search(v) or _LONG_TOKEN.search(v):
+                    parts.append(f"{k}=[redacted]")
+                else:
+                    parts.append(part)
+            else:
+                parts.append(_redact_plain(part))
+        query = "&".join(parts)
+    fragment = u.fragment
+    if fragment and ("=" in fragment or len(fragment) >= 24 or _EMAIL.search(fragment) or _LONG_TOKEN.search(fragment)):
+        fragment = "[redacted]"
+    return urlunsplit((u.scheme, netloc, path, query, fragment))
 
 
 def redact(text: str) -> str:
     """Belt and braces: messages may carry an upstream error string. Strip anything that
-    looks like an email address or a token before it leaves the machine."""
-    return _LONG_TOKEN.sub("[redacted]", _EMAIL.sub("[email]", text))
+    looks like an email address or a token before it leaves the machine, while keeping clean
+    http(s):// URLs (such as the dashboard link) intact."""
+    out: list[str] = []
+    pos = 0
+    for m in _URL.finditer(text):
+        out.append(_redact_plain(text[pos : m.start()]))
+        raw = m.group(0)
+        url = raw.rstrip(".,;:!?")
+        trail = raw[len(url) :]
+        out.append(_redact_url(url))
+        out.append(trail)
+        pos = m.end()
+    out.append(_redact_plain(text[pos:]))
+    return "".join(out)
 
 
 def build_request(title: str, text: str, prio: str = "default") -> urllib.request.Request | None:

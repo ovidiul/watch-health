@@ -168,3 +168,54 @@ def test_read_only_mount_uses_snapshot(demo_db, capsys):
         assert code == 0 and data["sleep"]["day"] == today().isoformat()
     finally:
         demo_db.home.chmod(0o700)
+
+
+def test_status_read_only_wal_and_corrupt_state(demo_db, capsys):
+    demo_db.state_file.write_text("{corrupt json")
+    # Ensure WAL files exist alongside garmin.db before flipping the dir read-only.
+    conn = db.connect(demo_db.db)
+    conn.execute("INSERT OR REPLACE INTO meta (key, value) VALUES ('wal_probe', '1')")
+    conn.commit()
+    conn.close()
+    demo_db.home.chmod(0o555)
+    try:
+        code, data = run_json(capsys, "status")
+        assert code == 0
+        assert "last_sync" not in data
+        assert data["rows"]["daily"] == 40
+        assert data["latest_day"] == today().isoformat()
+        assert data["schema_version"] == db.SCHEMA_VERSION
+    finally:
+        demo_db.home.chmod(0o700)
+
+
+def test_status_read_only_wal_without_snapshot(demo_db, capsys):
+    demo_db.snapshot.unlink()
+    demo_db.home.chmod(0o555)
+    try:
+        code, data = run_json(capsys, "status")
+        assert code == 0 and data["rows"]["daily"] == 40
+    finally:
+        demo_db.home.chmod(0o700)
+
+
+def test_status_format_table_and_agent_omits_paths(demo_db, capsys):
+    code, direct = run_json(capsys, "status")
+    assert code == 0 and "home" in direct and "db" in direct
+
+    code, out = run(capsys, "status", "--format", "table")
+    assert code == 0 and "logged_in:" in out and "rows" in out and "{" not in out
+
+    code, agent_data = run_json(capsys, "agent", "status")
+    assert code == 0
+    assert "home" not in agent_data and "db" not in agent_data
+    assert agent_data["rows"]["daily"] == 40
+
+
+def test_agent_unbalanced_quotes_emits_bad_input_json(demo_db, capsys, monkeypatch):
+    monkeypatch.setenv("SSH_ORIGINAL_COMMAND", 'sleep --start "2026-01-01')
+    code, data = run_json(capsys, "agent")
+    assert code == 2
+    assert data["schema"] == "watch-health.error/1"
+    assert data["code"] == "bad_input"
+    assert "quoting" in data["error"]

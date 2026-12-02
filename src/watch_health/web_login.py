@@ -21,6 +21,7 @@ import json
 import logging
 import os
 import secrets
+import socket
 import sys
 import threading
 import time
@@ -28,6 +29,7 @@ from collections.abc import Callable
 from datetime import datetime
 from http.cookies import CookieError, SimpleCookie
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
 from typing import Any
 from urllib.parse import parse_qs, urlsplit
 
@@ -36,6 +38,7 @@ from .auth import PendingLogin
 from .config import (
     Paths,
     allow_any_host,
+    atomic_write_text,
     is_logged_in,
     is_loopback,
     local_tz,
@@ -51,15 +54,21 @@ MAX_MFA_TRIES = 3
 MAX_BODY = 4096
 PENDING_TTL = 30 * 60  # a pending code login older than this is dropped
 LINGER_AFTER_DONE = 3600  # keep the read-only status page this long after success
-DASHBOARD_URL = setting("WATCH_HEALTH_DASHBOARD_URL", "http://localhost:3000/d/watch-health/watch-health")
+DEFAULT_DASHBOARD_URL = "http://localhost:3000/d/watch-health/watch-health"
 
 
-TZ = local_tz()
-TZ_LABEL = datetime.now(TZ).strftime("%Z") or "server time"
+def dashboard_url() -> str | None:
+    """Dashboard URL from WATCH_HEALTH_DASHBOARD_URL, or None if its scheme isn't http(s)."""
+    url = setting("WATCH_HEALTH_DASHBOARD_URL", DEFAULT_DASHBOARD_URL)
+    return url if urlsplit(url).scheme.lower() in ("http", "https") else None
+
+
+def tz_label() -> str:
+    return datetime.now(local_tz()).strftime("%Z") or "server time"
 
 
 def hhmm(ts: float | None) -> str:
-    return datetime.fromtimestamp(ts, TZ).strftime("%H:%M") if ts else ""
+    return datetime.fromtimestamp(ts, local_tz()).strftime("%H:%M") if ts else ""
 
 
 def mask_email(email: str) -> str:
@@ -113,7 +122,7 @@ class Status:
             "code_sent_at": hhmm(self.code_sent_at),
             "mfa_tries_left": MAX_MFA_TRIES - self.mfa_tries if self.phase == "mfa" else None,
             "sync_progress": self.sync_progress,
-            "dashboard": DASHBOARD_URL if self.phase == "done" else None,
+            "dashboard": dashboard_url() if self.phase == "done" else None,
         }
 
 
@@ -193,6 +202,7 @@ class LoginServer(ThreadingHTTPServer):
         notify_fn: Callable[[str, str], None] | None = None,
         linger_s: float = LINGER_AFTER_DONE,
     ) -> None:
+        self.address_family = socket.AF_INET6 if ":" in addr[0] else socket.AF_INET
         super().__init__(addr, Handler)
         self.p = p
         self.csrf = secrets.token_urlsafe(24)
@@ -318,7 +328,9 @@ class LoginServer(ThreadingHTTPServer):
             errs = result.get("errors") or 0
             st.mark("sync", detail=f"{n} days stored" + (f"; {errs} items failed, retried hourly" if errs else ""))
             st.mark("done")
-            self.notify_fn("Garmin connected ✅", f"Logged in and synced {n} days. Dashboard: {DASHBOARD_URL}")
+            dash = dashboard_url()
+            suffix = f" Dashboard: {dash}" if dash else ""
+            self.notify_fn("Garmin connected ✅", f"Logged in and synced {n} days.{suffix}")
         else:
             msg = result.get("message") or result.get("status")
             st.mark("sync", "error", str(msg))
@@ -365,7 +377,7 @@ class Handler(BaseHTTPRequestHandler):
         if st.phase == "mfa" and s.pending is not None:
             left = MAX_MFA_TRIES - st.mfa_tries
             lines = [
-                f"Password accepted. Garmin {s.code_where()} at {hhmm(st.code_sent_at)} ({TZ_LABEL}). "
+                f"Password accepted. Garmin {s.code_where()} at {hhmm(st.code_sent_at)} ({tz_label()}). "
                 "Enter the newest one."
             ]
             if st.notice:
@@ -390,9 +402,15 @@ class Handler(BaseHTTPRequestHandler):
                 if ok
                 else "You're signed in, but the first sync failed. Nothing to do: it retries every hour."
             )
+            dash = dashboard_url()
+            link = (
+                f'<a class="big" href="{html.escape(dash, quote=True)}">Open the Watch health dashboard</a>'
+                if dash
+                else ""
+            )
             return (
                 f'<div class="msg {"ok" if ok else "err"}">{html.escape(text)}</div>'
-                f'<a class="big" href="{html.escape(DASHBOARD_URL)}">Open the Watch health dashboard</a>'
+                f"{link}"
                 "<p><small>This page closes itself in an hour.</small></p>",
                 "",
             )
@@ -404,7 +422,7 @@ class Handler(BaseHTTPRequestHandler):
 
     def _send(self, status: int = 200) -> None:
         body, refresh = self._page()
-        data = PAGE.format(body=body, steps=self._steps_html(), refresh=refresh, tz=html.escape(TZ_LABEL)).encode()
+        data = PAGE.format(body=body, steps=self._steps_html(), refresh=refresh, tz=html.escape(tz_label())).encode()
         self._raw(status, "text/html; charset=utf-8", data)
 
     def _raw(self, status: int, ctype: str, data: bytes) -> None:
@@ -680,7 +698,7 @@ class Backoff:
     def record_failure(self, now: float | None = None) -> int:
         now = time.time() if now is None else now
         recent = self._recent(now) + [now]
-        self.path.write_text(json.dumps({"failures": recent}))
+        atomic_write_text(Path(self.path), json.dumps({"failures": recent}))
         return len(recent)
 
     def reset(self) -> None:
@@ -727,7 +745,7 @@ def read_or_set_deadline(p: Paths, hours: float = 24.0) -> float:
         return float(f.read_text().strip())
     except (OSError, ValueError):
         deadline = float(round(time.time() + hours * 3600))
-        f.write_text(f"{deadline:.0f}\n")
+        atomic_write_text(f, f"{deadline:.0f}\n")
         return deadline
 
 
@@ -787,7 +805,7 @@ def serve(
     log.info("login page on http://%s:%d/ until %s", shown, srv.server_address[1], hhmm(deadline))  # no key in logs
     print(
         f"\nOpen {url} to sign in to Garmin "
-        f"(open until {hhmm(deadline)} {TZ_LABEL}; closes itself after a successful login).\n",
+        f"(open until {hhmm(deadline)} {tz_label()}; closes itself after a successful login).\n",
         file=sys.stderr,
         flush=True,
     )
